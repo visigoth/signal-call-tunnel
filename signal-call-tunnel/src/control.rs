@@ -293,10 +293,11 @@ mod tests {
     #[test]
     fn parse_received_ice() {
         // Two base64-encoded candidates
-        let json = r#"{"type":"receivedIce","candidates":["AQID","BAUG"]}"#;
+        let json = r#"{"type":"receivedIce","senderDeviceId":3,"candidates":["AQID","BAUG"]}"#;
         let msg = parse_message(json).unwrap();
         match msg {
-            ControlMessage::ReceivedIce { candidates } => {
+            ControlMessage::ReceivedIce { candidates, sender_device_id } => {
+                assert_eq!(sender_device_id, 3);
                 assert_eq!(candidates.len(), 2);
                 assert_eq!(candidates[0], vec![1, 2, 3]);
                 assert_eq!(candidates[1], vec![4, 5, 6]);
@@ -309,7 +310,8 @@ mod tests {
     fn parse_received_ice_empty() {
         let msg = parse_message(r#"{"type":"receivedIce","candidates":[]}"#).unwrap();
         match msg {
-            ControlMessage::ReceivedIce { candidates } => {
+            ControlMessage::ReceivedIce { candidates, sender_device_id } => {
+                assert_eq!(sender_device_id, 1);
                 assert!(candidates.is_empty());
             }
             _ => panic!("expected ReceivedIce, got {:?}", msg),
