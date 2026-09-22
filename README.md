@@ -106,7 +106,7 @@ These messages reach RingRTC so it can end the appropriate device connection.
 Older parents can ignore the new fields/events and keep using `hangup`.
 Complete multi-device behavior requires a parent that preserves target fields
 and forwards remote hangup/busy messages; the tunnel can be installed first.
-The ICE sender-device fix is separate and is needed for linked-device ICE.
+Linked-device ICE also needs the sender-device correction included in this branch.
 
 ## Virtual Audio Devices
 
