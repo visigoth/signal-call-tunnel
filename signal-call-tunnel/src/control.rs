@@ -29,7 +29,7 @@ pub enum ControlMessage {
         sender_identity_key: Vec<u8>,
         receiver_identity_key: Vec<u8>,
     },
-    ReceivedIce { candidates: Vec<Vec<u8>> },
+    ReceivedIce { candidates: Vec<Vec<u8>>, sender_device_id: u32 },
     Accept,
     Hangup,
 }
@@ -115,7 +115,8 @@ pub fn parse_message(line: &str) -> Result<ControlMessage> {
             } else {
                 Vec::new()
             };
-            Ok(ControlMessage::ReceivedIce { candidates })
+            let sender_device_id = v["senderDeviceId"].as_u64().unwrap_or(1) as u32;
+            Ok(ControlMessage::ReceivedIce { candidates, sender_device_id })
         }
         "accept" => Ok(ControlMessage::Accept),
         "hangup" => Ok(ControlMessage::Hangup),
@@ -292,10 +293,11 @@ mod tests {
     #[test]
     fn parse_received_ice() {
         // Two base64-encoded candidates
-        let json = r#"{"type":"receivedIce","candidates":["AQID","BAUG"]}"#;
+        let json = r#"{"type":"receivedIce","senderDeviceId":3,"candidates":["AQID","BAUG"]}"#;
         let msg = parse_message(json).unwrap();
         match msg {
-            ControlMessage::ReceivedIce { candidates } => {
+            ControlMessage::ReceivedIce { candidates, sender_device_id } => {
+                assert_eq!(sender_device_id, 3);
                 assert_eq!(candidates.len(), 2);
                 assert_eq!(candidates[0], vec![1, 2, 3]);
                 assert_eq!(candidates[1], vec![4, 5, 6]);
@@ -308,7 +310,8 @@ mod tests {
     fn parse_received_ice_empty() {
         let msg = parse_message(r#"{"type":"receivedIce","candidates":[]}"#).unwrap();
         match msg {
-            ControlMessage::ReceivedIce { candidates } => {
+            ControlMessage::ReceivedIce { candidates, sender_device_id } => {
+                assert_eq!(sender_device_id, 1);
                 assert!(candidates.is_empty());
             }
             _ => panic!("expected ReceivedIce, got {:?}", msg),
