@@ -90,6 +90,24 @@ JSON-line protocol over the Unix control socket (one JSON object per line).
 
 For the full protocol spec, call flows, and state machine, see `CALL_TUNNEL.md` in the signal-cli repository.
 
+## Multi-device signaling
+
+The `ready` event includes `"signalingVersion":2`, followed by a
+`{"type":"signalingCapabilities","version":2}` event for clients consuming
+capabilities separately. Outgoing signaling events include `receiverDeviceId`:
+null means broadcast; an integer identifies the target device. Hangup events also
+include `deviceId`, identifying the device in accepted/declined/busy notifications.
+
+`receivedHangup` accepts `senderDeviceId`, `hangupType` (0 normal, 1 accepted
+elsewhere, 2 declined elsewhere, 3 busy elsewhere, 4 permission needed), and
+optional `deviceId` (default 0). `receivedBusy` accepts `senderDeviceId`.
+These messages reach RingRTC so it can end the appropriate device connection.
+
+Older parents can ignore the new fields/events and keep using `hangup`.
+Complete multi-device behavior requires a parent that preserves target fields
+and forwards remote hangup/busy messages; the tunnel can be installed first.
+The ICE sender-device fix is separate and is needed for linked-device ICE.
+
 ## Virtual Audio Devices
 
 ### PCM Parameters

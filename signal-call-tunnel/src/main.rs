@@ -386,6 +386,21 @@ fn main() -> Result<()> {
                     error!("Failed to process received ICE: {}", e);
                 }
             }
+            ControlMessage::ReceivedHangup { sender_device_id, hangup_type, device_id } => {
+                if let Some(kind) = signaling::HangupType::from_i32(hangup_type) {
+                    if let Err(e) = call_manager.received_hangup(active_peer_id.clone(), call_id,
+                        signaling::ReceivedHangup { sender_device_id,
+                            hangup: signaling::Hangup::from_type_and_device_id(kind, device_id) }) {
+                        error!("Failed to process received hangup: {}", e);
+                    }
+                }
+            }
+            ControlMessage::ReceivedBusy { sender_device_id } => {
+                if let Err(e) = call_manager.received_busy(active_peer_id.clone(), call_id,
+                    signaling::ReceivedBusy { sender_device_id }) {
+                    error!("Failed to process received busy: {}", e);
+                }
+            }
             ControlMessage::Accept => {
                 info!("Accepting call");
                 if let Err(e) = call_manager.accept_call(call_id) {
