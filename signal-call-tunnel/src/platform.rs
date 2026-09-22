@@ -21,6 +21,7 @@ pub enum PlatformEvent {
     /// A signaling message to send to the parent process.
     SendSignaling {
         call_id: CallId,
+        receiver_device_id: Option<DeviceId>,
         message: SignalingEvent,
     },
     /// A call state change.
@@ -44,6 +45,7 @@ pub enum SignalingEvent {
     },
     SendHangup {
         hangup_type: String,
+        device_id: Option<DeviceId>,
     },
     SendBusy,
 }
@@ -51,7 +53,8 @@ pub enum SignalingEvent {
 impl PlatformEvent {
     pub fn to_json(&self) -> String {
         match self {
-            PlatformEvent::SendSignaling { call_id, message } => match message {
+            PlatformEvent::SendSignaling { call_id, receiver_device_id, message } => {
+                let mut json: serde_json::Value = serde_json::from_str(&match message {
                 SignalingEvent::SendOffer {
                     opaque,
                     call_media_type,
@@ -85,11 +88,12 @@ impl PlatformEvent {
                         candidates_json.join(","),
                     )
                 }
-                SignalingEvent::SendHangup { hangup_type } => {
+                SignalingEvent::SendHangup { hangup_type, device_id } => {
                     format!(
-                        r#"{{"type":"sendHangup","callId":{},"hangupType":"{}"}}"#,
+                        r#"{{"type":"sendHangup","callId":{},"hangupType":"{}","deviceId":{}}}"#,
                         u64::from(*call_id),
                         hangup_type,
+                        device_id.unwrap_or(0),
                     )
                 }
                 SignalingEvent::SendBusy => {
@@ -98,6 +102,9 @@ impl PlatformEvent {
                         u64::from(*call_id),
                     )
                 }
+                }).expect("serialized signaling event");
+                json["receiverDeviceId"] = serde_json::json!(receiver_device_id);
+                json.to_string()
             },
             PlatformEvent::StateChange { state, reason } => {
                 if let Some(reason) = reason {
@@ -123,9 +130,26 @@ mod tests {
     }
 
     #[test]
+    fn signaling_sender_preserves_target_and_answered_device() {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let signaling_sender = TunnelSignalingSender { event_sender: sender };
+        signaling_sender.send_signaling("peer", CallId::from(u64::MAX), Some(7),
+            signaling::Message::Hangup(signaling::Hangup::AcceptedOnAnotherDevice(2))).unwrap();
+        let json = parse_event_json(&receiver.recv().unwrap());
+        assert_eq!(json["receiverDeviceId"], 7);
+        assert_eq!(json["deviceId"], 2);
+        assert_eq!(json["callId"], u64::MAX);
+        assert_eq!(json["hangupType"], "acceptedonanotherdevice");
+        signaling_sender.send_signaling("peer", CallId::from(1u64), None, signaling::Message::Busy).unwrap();
+        let json = parse_event_json(&receiver.recv().unwrap());
+        assert!(json.get("receiverDeviceId").unwrap().is_null());
+    }
+
+    #[test]
     fn send_offer_json() {
         let event = PlatformEvent::SendSignaling {
             call_id: CallId::from(42u64),
+            receiver_device_id: None,
             message: SignalingEvent::SendOffer {
                 opaque: vec![1, 2, 3],
                 call_media_type: CallMediaType::Audio,
@@ -145,6 +169,7 @@ mod tests {
     fn send_offer_video_json() {
         let event = PlatformEvent::SendSignaling {
             call_id: CallId::from(1u64),
+            receiver_device_id: None,
             message: SignalingEvent::SendOffer {
                 opaque: vec![],
                 call_media_type: CallMediaType::Video,
@@ -158,6 +183,7 @@ mod tests {
     fn send_answer_json() {
         let event = PlatformEvent::SendSignaling {
             call_id: CallId::from(99u64),
+            receiver_device_id: None,
             message: SignalingEvent::SendAnswer {
                 opaque: vec![4, 5, 6],
             },
@@ -173,6 +199,7 @@ mod tests {
     fn send_ice_json() {
         let event = PlatformEvent::SendSignaling {
             call_id: CallId::from(7u64),
+            receiver_device_id: None,
             message: SignalingEvent::SendIce {
                 candidates: vec![vec![10, 20], vec![30, 40]],
             },
@@ -196,6 +223,7 @@ mod tests {
     fn send_ice_empty_candidates_json() {
         let event = PlatformEvent::SendSignaling {
             call_id: CallId::from(1u64),
+            receiver_device_id: None,
             message: SignalingEvent::SendIce {
                 candidates: vec![],
             },
@@ -208,8 +236,10 @@ mod tests {
     fn send_hangup_json() {
         let event = PlatformEvent::SendSignaling {
             call_id: CallId::from(50u64),
+            receiver_device_id: None,
             message: SignalingEvent::SendHangup {
                 hangup_type: "normal".to_string(),
+                device_id: None,
             },
         };
         let json = parse_event_json(&event);
@@ -222,6 +252,7 @@ mod tests {
     fn send_busy_json() {
         let event = PlatformEvent::SendSignaling {
             call_id: CallId::from(8u64),
+            receiver_device_id: None,
             message: SignalingEvent::SendBusy,
         };
         let json = parse_event_json(&event);
@@ -260,6 +291,7 @@ mod tests {
         let opaque = vec![0xDE, 0xAD, 0xBE, 0xEF];
         let event = PlatformEvent::SendSignaling {
             call_id: CallId::from(123u64),
+            receiver_device_id: None,
             message: SignalingEvent::SendOffer {
                 opaque: opaque.clone(),
                 call_media_type: CallMediaType::Audio,
@@ -279,6 +311,7 @@ mod tests {
         let candidates = vec![vec![1, 2, 3], vec![4, 5, 6, 7, 8]];
         let event = PlatformEvent::SendSignaling {
             call_id: CallId::from(456u64),
+            receiver_device_id: None,
             message: SignalingEvent::SendIce {
                 candidates: candidates.clone(),
             },
@@ -304,7 +337,7 @@ impl SignalingSender for TunnelSignalingSender {
         &self,
         _recipient_id: &str,
         call_id: CallId,
-        _receiver_device_id: Option<DeviceId>,
+        receiver_device_id: Option<DeviceId>,
         message: signaling::Message,
     ) -> Result<()> {
         let event = match message {
@@ -319,9 +352,10 @@ impl SignalingSender for TunnelSignalingSender {
                 candidates: ice.candidates.into_iter().map(|c| c.opaque).collect(),
             },
             signaling::Message::Hangup(hangup) => {
-                let (hangup_type, _device_id) = hangup.to_type_and_device_id();
+                let (hangup_type, device_id) = hangup.to_type_and_device_id();
                 SignalingEvent::SendHangup {
                     hangup_type: format!("{:?}", hangup_type).to_lowercase(),
+                    device_id,
                 }
             }
             signaling::Message::Busy => SignalingEvent::SendBusy,
@@ -329,6 +363,7 @@ impl SignalingSender for TunnelSignalingSender {
 
         if let Err(e) = self.event_sender.send(PlatformEvent::SendSignaling {
             call_id,
+            receiver_device_id,
             message: event,
         }) {
             error!("Failed to send signaling event: {}", e);

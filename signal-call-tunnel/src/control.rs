@@ -29,7 +29,9 @@ pub enum ControlMessage {
         sender_identity_key: Vec<u8>,
         receiver_identity_key: Vec<u8>,
     },
-    ReceivedIce { candidates: Vec<Vec<u8>> },
+    ReceivedIce { candidates: Vec<Vec<u8>>, sender_device_id: u32 },
+    ReceivedHangup { sender_device_id: u32, hangup_type: i32, device_id: u32 },
+    ReceivedBusy { sender_device_id: u32 },
     Accept,
     Hangup,
 }
@@ -115,12 +117,27 @@ pub fn parse_message(line: &str) -> Result<ControlMessage> {
             } else {
                 Vec::new()
             };
-            Ok(ControlMessage::ReceivedIce { candidates })
+            let sender_device_id = v["senderDeviceId"].as_u64().unwrap_or(1) as u32;
+            Ok(ControlMessage::ReceivedIce { candidates, sender_device_id })
         }
+        "receivedHangup" => Ok(ControlMessage::ReceivedHangup {
+            sender_device_id: required_device_id(&v, "senderDeviceId")?,
+            hangup_type: i32::try_from(v["hangupType"].as_i64().context("missing hangup type")?)
+                .context("invalid hangup type")?,
+            device_id: if v.get("deviceId").is_some() { required_device_id(&v, "deviceId")? } else { 0 },
+        }),
+        "receivedBusy" => Ok(ControlMessage::ReceivedBusy {
+            sender_device_id: required_device_id(&v, "senderDeviceId")?,
+        }),
         "accept" => Ok(ControlMessage::Accept),
         "hangup" => Ok(ControlMessage::Hangup),
         _ => bail!("unknown message type: {}", msg_type),
     }
+}
+
+fn required_device_id(value: &Value, field: &str) -> Result<u32> {
+    u32::try_from(value[field].as_u64().context(format!("missing or invalid {field}"))?)
+        .context(format!("{field} exceeds device ID range"))
 }
 
 /// Runs the control channel over stdin (reading) and stdout (writing).
@@ -152,6 +169,25 @@ impl ControlWriter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parse_remote_hangup_and_busy() {
+        let hangup = parse_message(r#"{"type":"receivedHangup","senderDeviceId":7,"hangupType":1,"deviceId":2}"#).unwrap();
+        assert!(matches!(hangup, ControlMessage::ReceivedHangup { sender_device_id: 7, hangup_type: 1, device_id: 2 }));
+        let busy = parse_message(r#"{"type":"receivedBusy","senderDeviceId":3}"#).unwrap();
+        assert!(matches!(busy, ControlMessage::ReceivedBusy { sender_device_id: 3 }));
+        let normal = parse_message(r#"{"type":"receivedHangup","senderDeviceId":1,"hangupType":0}"#).unwrap();
+        assert!(matches!(normal, ControlMessage::ReceivedHangup { device_id: 0, .. }));
+    }
+
+    #[test]
+    fn reject_invalid_remote_devices() {
+        for value in ["-1", "4294967296", "null", "1.5", "\"2\""] {
+            assert!(parse_message(&format!(r#"{{"type":"receivedBusy","senderDeviceId":{value}}}"#)).is_err());
+        }
+        assert!(parse_message(r#"{"type":"receivedHangup","senderDeviceId":1,"hangupType":4294967296}"#).is_err());
+        assert!(parse_message(r#"{"type":"receivedBusy"}"#).is_err());
+    }
 
     // --- parse_message tests ---
 
@@ -292,10 +328,11 @@ mod tests {
     #[test]
     fn parse_received_ice() {
         // Two base64-encoded candidates
-        let json = r#"{"type":"receivedIce","candidates":["AQID","BAUG"]}"#;
+        let json = r#"{"type":"receivedIce","senderDeviceId":3,"candidates":["AQID","BAUG"]}"#;
         let msg = parse_message(json).unwrap();
         match msg {
-            ControlMessage::ReceivedIce { candidates } => {
+            ControlMessage::ReceivedIce { candidates, sender_device_id } => {
+                assert_eq!(sender_device_id, 3);
                 assert_eq!(candidates.len(), 2);
                 assert_eq!(candidates[0], vec![1, 2, 3]);
                 assert_eq!(candidates[1], vec![4, 5, 6]);
@@ -308,7 +345,8 @@ mod tests {
     fn parse_received_ice_empty() {
         let msg = parse_message(r#"{"type":"receivedIce","candidates":[]}"#).unwrap();
         match msg {
-            ControlMessage::ReceivedIce { candidates } => {
+            ControlMessage::ReceivedIce { candidates, sender_device_id } => {
+                assert_eq!(sender_device_id, 1);
                 assert!(candidates.is_empty());
             }
             _ => panic!("expected ReceivedIce, got {:?}", msg),
@@ -363,10 +401,11 @@ pub fn start_control_channel(
 
     // Send ready message on stdout
     let ready_msg = format!(
-        r#"{{"type":"ready","inputDeviceName":"{}","outputDeviceName":"{}"}}"#,
+        r#"{{"type":"ready","inputDeviceName":"{}","outputDeviceName":"{}","signalingVersion":2}}"#,
         input_device_name, output_device_name
     );
     writer.send_line(&ready_msg);
+    writer.send_line(r#"{"type":"signalingCapabilities","version":2}"#);
 
     // Spawn stdout writer thread
     std::thread::spawn(move || {

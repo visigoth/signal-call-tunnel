@@ -363,7 +363,7 @@ fn main() -> Result<()> {
                     error!("Failed to process received answer: {}", e);
                 }
             }
-            ControlMessage::ReceivedIce { candidates } => {
+            ControlMessage::ReceivedIce { candidates, sender_device_id } => {
                 debug!("Received {} ICE candidates", candidates.len());
 
                 let ice_candidates: Vec<signaling::IceCandidate> = candidates
@@ -375,7 +375,7 @@ fn main() -> Result<()> {
                     ice: signaling::Ice {
                         candidates: ice_candidates,
                     },
-                    sender_device_id: 1 as DeviceId,
+                    sender_device_id: sender_device_id as DeviceId,
                 };
 
                 if let Err(e) = call_manager.received_ice(
@@ -384,6 +384,21 @@ fn main() -> Result<()> {
                     received,
                 ) {
                     error!("Failed to process received ICE: {}", e);
+                }
+            }
+            ControlMessage::ReceivedHangup { sender_device_id, hangup_type, device_id } => {
+                if let Some(kind) = signaling::HangupType::from_i32(hangup_type) {
+                    if let Err(e) = call_manager.received_hangup(active_peer_id.clone(), call_id,
+                        signaling::ReceivedHangup { sender_device_id,
+                            hangup: signaling::Hangup::from_type_and_device_id(kind, device_id) }) {
+                        error!("Failed to process received hangup: {}", e);
+                    }
+                }
+            }
+            ControlMessage::ReceivedBusy { sender_device_id } => {
+                if let Err(e) = call_manager.received_busy(active_peer_id.clone(), call_id,
+                    signaling::ReceivedBusy { sender_device_id }) {
+                    error!("Failed to process received busy: {}", e);
                 }
             }
             ControlMessage::Accept => {
