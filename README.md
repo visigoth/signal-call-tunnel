@@ -122,6 +122,19 @@ sox -t coreaudio signal_output captured.wav trim 0 5
 
 Connect to the virtual audio devices after the call reaches `CONNECTED` state.
 
+## Generated audio
+
+For synthesized speech or prerecorded PCM with no acoustic microphone/speaker
+path, launch signal-cli with `SIGNAL_CALL_TUNNEL_GENERATED_AUDIO=1` in its
+environment. The tunnel inherits that setting and disables high-pass filtering,
+echo cancellation, noise suppression and automatic gain control at both the
+peer-connection factory and per-call configuration. Missing or `0` preserves the
+default processing. Other values fail before audio devices are created.
+
+The enabled mode emits `{"type":"virtualAudio","version":1}` after `ready`.
+This setting does not change the audio format, device names or signaling protocol.
+It requires no signal-cli or RingRTC source changes.
+
 ## Testing
 
 ```bash

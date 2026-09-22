@@ -9,9 +9,44 @@ pub struct Config {
     pub output_device_name: Option<String>,
 }
 
+pub fn audio_config(mode: Option<&str>) -> anyhow::Result<ringrtc::webrtc::peer_connection_factory::AudioConfig> {
+    use ringrtc::webrtc::peer_connection_factory::AudioConfig;
+    match mode {
+        None | Some("0") => Ok(AudioConfig::default()),
+        Some("1") => Ok(AudioConfig {
+            high_pass_filter_enabled: false,
+            aec_enabled: false,
+            ns_enabled: false,
+            agc_enabled: false,
+        }),
+        Some(_) => anyhow::bail!("SIGNAL_CALL_TUNNEL_GENERATED_AUDIO must be 0 or 1"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn generated_audio_bypasses_acoustic_processing() {
+        let config = audio_config(Some("1")).unwrap();
+        assert!(!config.high_pass_filter_enabled);
+        assert!(!config.aec_enabled);
+        assert!(!config.ns_enabled);
+        assert!(!config.agc_enabled);
+    }
+
+    #[test]
+    fn microphone_processing_is_default() {
+        for mode in [None, Some("0")] {
+            let config = audio_config(mode).unwrap();
+            assert!(config.high_pass_filter_enabled);
+            assert!(config.aec_enabled);
+            assert!(config.ns_enabled);
+            assert!(config.agc_enabled);
+        }
+        assert!(audio_config(Some("yes")).is_err());
+    }
 
     #[test]
     fn deserialize_valid_config() {

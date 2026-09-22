@@ -17,7 +17,7 @@ use ringrtc::native::{NativeCallContext, NativePlatform, PeerId};
 use ringrtc::virtual_audio::VirtualAudioDevicePair;
 use ringrtc::webrtc::{
     media::{VideoFrame, VideoSink},
-    peer_connection_factory::{AudioConfig, IceServer, PeerConnectionFactory},
+    peer_connection_factory::{IceServer, PeerConnectionFactory},
 };
 
 use crate::config::Config;
@@ -61,6 +61,9 @@ fn main() -> Result<()> {
         .context("failed to read config from stdin")?;
     let config: Config =
         serde_json::from_str(&config_line).context("failed to parse config JSON")?;
+
+    let audio_mode = std::env::var("SIGNAL_CALL_TUNNEL_GENERATED_AUDIO").ok();
+    let audio_config = config::audio_config(audio_mode.as_deref())?;
 
     info!(
         "signal-call-tunnel starting: call_id={}, is_outgoing={}",
@@ -116,8 +119,10 @@ fn main() -> Result<()> {
     // Safety: called before any threads are spawned, single-threaded at this point.
     unsafe { std::env::set_var("RINGRTC_NO_VOICE_PROCESSING", "1") };
 
-    let audio_config = AudioConfig::default();
     let mut pcf = PeerConnectionFactory::new(&audio_config, false, "", None)?;
+    if audio_mode.as_deref() == Some("1") {
+        control.writer.send_line(r#"{"type":"virtualAudio","version":1}"#);
+    }
 
     // Wait for cubeb to enumerate the virtual devices
     loop {
@@ -277,6 +282,7 @@ fn main() -> Result<()> {
 
                 let call_config = CallConfig {
                     data_mode: DataMode::Low,
+                    audio_config: audio_config.clone(),
                     ..Default::default()
                 };
 
