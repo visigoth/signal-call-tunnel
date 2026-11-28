@@ -1,11 +1,11 @@
 diff --git a/src/rust/src/webrtc/audio_device_module.rs b/src/rust/src/webrtc/audio_device_module.rs
-index 5e3a6ecf..a9b76c12 100644
+index 2078d4f2..fedd1212 100644
 --- a/src/rust/src/webrtc/audio_device_module.rs
 +++ b/src/rust/src/webrtc/audio_device_module.rs
-@@ -265,6 +265,18 @@ impl Worker {
-         }
+@@ -415,6 +415,18 @@ impl Worker {
+         query_device(self, device_type, device_id)
      }
-
+ 
 +    /// Returns the stream preferences for cubeb audio streams.
 +    ///
 +    /// When `RINGRTC_NO_VOICE_PROCESSING` is set, returns `StreamPrefs::NONE`
@@ -19,9 +19,9 @@ index 5e3a6ecf..a9b76c12 100644
 +    }
 +
      fn init_playout(&mut self) -> anyhow::Result<()> {
-         let out_device = if let Some(device) = self.playout_device {
-             device
-@@ -276,7 +288,7 @@ impl Worker {
+         self.should_reinit_play = true;
+         let out_device = self
+@@ -427,7 +439,7 @@ impl Worker {
              .rate(SAMPLE_FREQUENCY)
              .channels(2)
              .layout(cubeb::ChannelLayout::STEREO)
@@ -29,13 +29,13 @@ index 5e3a6ecf..a9b76c12 100644
 +            .prefs(Self::stream_prefs())
              .take();
          let mut builder = cubeb::StreamBuilder::<OutFrame>::new();
-         let transport = Arc::clone(&self.audio_transport);
-@@ -411,7 +423,7 @@ impl Worker {
-             .rate(SAMPLE_FREQUENCY)
+         let min_latency = self.ctx.min_latency(&params).unwrap_or_else(|e| {
+@@ -587,7 +599,7 @@ impl Worker {
              .channels(NUM_CHANNELS)
-             .layout(cubeb::ChannelLayout::MONO)
--            .prefs(StreamPrefs::VOICE)
-+            .prefs(Self::stream_prefs())
-             .take();
-
-         let mut builder = cubeb::StreamBuilder::<Frame>::new();
+             .layout(cubeb::ChannelLayout::MONO);
+         let params = if cfg!(not(target_os = "macos")) || self.voice_processing_enabled {
+-            builder.prefs(StreamPrefs::VOICE)
++            builder.prefs(Self::stream_prefs())
+         } else {
+             builder
+         }

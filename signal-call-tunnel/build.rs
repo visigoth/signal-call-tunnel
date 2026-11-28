@@ -30,14 +30,14 @@ fn main() {
     let ringrtc_canonical = match ringrtc_dir.canonicalize() {
         Ok(p) => p,
         Err(e) => {
-            eprintln!("cargo:warning=Cannot resolve ringrtc path: {e}");
+            println!("cargo:warning=Cannot resolve ringrtc path: {e}");
             return;
         }
     };
     let patch_canonical = match patch_file.canonicalize() {
         Ok(p) => p,
         Err(e) => {
-            eprintln!("cargo:warning=Cannot resolve patch path: {e}");
+            println!("cargo:warning=Cannot resolve patch path: {e}");
             return;
         }
     };
@@ -50,17 +50,17 @@ fn main() {
 
     match status {
         Ok(s) if s.success() => {
-            eprintln!("cargo:warning=Applied ringrtc VPIO-disable patch for virtual audio support");
+            println!("cargo:warning=Applied ringrtc VPIO-disable patch for virtual audio support");
         }
         Ok(s) => {
-            eprintln!(
+            println!(
                 "cargo:warning=Failed to apply ringrtc patch (exit {}); \
                  VPIO may hang with virtual audio devices",
                 s
             );
         }
         Err(e) => {
-            eprintln!("cargo:warning=Could not run git apply: {e}");
+            println!("cargo:warning=Could not run git apply: {e}");
         }
     }
 }
